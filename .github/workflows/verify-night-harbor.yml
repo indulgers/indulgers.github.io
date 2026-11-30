@@ -1,0 +1,36 @@
+name: Verify Night Harbor on Pages
+on:
+  pull_request:
+    paths:
+      - .github/workflows/verify-night-harbor.yml
+permissions:
+  contents: read
+  pages: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Inspect Pages publishing source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/pages" --jq '{url:.html_url, build:.build_type, source:.source}' || true
+      - name: Check the public game without authentication
+        shell: bash
+        run: |
+          url="https://indulgers.github.io/night-harbor-arcade/"
+          expected=$(sha256sum public/night-harbor-arcade/index.html | cut -d' ' -f1)
+          for attempt in {1..12}; do
+            status=$(curl --silent --show-error --location --max-time 12 --output "$RUNNER_TEMP/arcade.html" --write-out '%{http_code}' "$url" || true)
+            actual=$(sha256sum "$RUNNER_TEMP/arcade.html" | cut -d' ' -f1)
+            echo "GET $url returned $status, SHA-256 $actual"
+            if [[ "$status" == 200 && "$actual" == "$expected" ]]; then
+              echo "The public page matches the released game."
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
